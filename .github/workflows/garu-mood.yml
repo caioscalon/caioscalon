@@ -8,6 +8,12 @@ on:
   schedule:
     - cron: "45 2 * * *" # 23:45 in São Paulo (UTC−3)
   workflow_dispatch:
+    inputs:
+      mood:
+        description: "Force a mood (auto follows the count)"
+        type: choice
+        options: [auto, active, quiet]
+        default: auto
 
 permissions:
   contents: write
@@ -47,8 +53,10 @@ jobs:
       - name: Pick the mood
         env:
           COUNT: ${{ steps.count.outputs.count }}
+          FORCE: ${{ inputs.mood || 'auto' }}
         run: |
           if [ "$COUNT" -gt 0 ]; then mood=active; else mood=quiet; fi
+          if [ "$FORCE" != auto ]; then mood=$FORCE; fi
           echo "Garu is $mood"
           cp "garu-$mood.svg" garu.svg
 
