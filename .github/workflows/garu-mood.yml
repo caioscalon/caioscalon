@@ -1,0 +1,63 @@
+# Garu's mood: once a day, Garu is active if Caio has any contributions
+# that day (the count on his public profile, in São Paulo time) and quiet
+# otherwise. Reads one number, never repository names; uses only the
+# built-in token. Commits only when the mood changes.
+name: Garu's mood
+
+on:
+  schedule:
+    - cron: "45 2 * * *" # 23:45 in São Paulo (UTC−3)
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency: garu-mood
+
+jobs:
+  mood:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Count today's contributions
+        id: count
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LOGIN: ${{ github.repository_owner }}
+        run: |
+          day=$(TZ=America/Sao_Paulo date +%F)
+          count=$(gh api graphql \
+            -f query='query($login: String!, $from: DateTime!, $to: DateTime!) {
+              user(login: $login) {
+                contributionsCollection(from: $from, to: $to) {
+                  contributionCalendar { totalContributions }
+                }
+              }
+            }' \
+            -f login="$LOGIN" \
+            -f from="${day}T00:00:00-03:00" \
+            -f to="${day}T23:59:59-03:00" \
+            --jq '.data.user.contributionsCollection.contributionCalendar.totalContributions')
+          echo "$day: $count"
+          echo "day=$day" >> "$GITHUB_OUTPUT"
+          echo "count=$count" >> "$GITHUB_OUTPUT"
+
+      - name: Pick the mood
+        env:
+          COUNT: ${{ steps.count.outputs.count }}
+        run: |
+          if [ "$COUNT" -gt 0 ]; then mood=active; else mood=quiet; fi
+          echo "Garu is $mood"
+          cp "garu-$mood.svg" garu.svg
+
+      - name: Commit if it changed
+        env:
+          DAY: ${{ steps.count.outputs.day }}
+        run: |
+          git diff --quiet && exit 0
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -am "Garu's mood for $DAY"
+          git push
